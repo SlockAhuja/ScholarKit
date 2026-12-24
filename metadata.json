@@ -1,0 +1,6 @@
+{
+  "name": "ScholarKit",
+  "description": "All-in-one, privacy-first student and research toolkit that runs 100% client-side with zero API keys, zero login, and zero paywalls.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
