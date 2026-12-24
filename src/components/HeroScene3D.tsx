@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { ThemeMode } from '../types';
@@ -57,6 +57,7 @@ export default function HeroScene3D({ theme }: HeroScene3DProps) {
   const refsRef = useRef<SceneRefs | null>(null);
   const themeRef = useRef<ThemeMode>(theme);
   themeRef.current = theme;
+  const [webglFallback, setWebglFallback] = useState(false);
 
   // Dynamically re-tint scene when theme toggles without recreating WebGL context
   useEffect(() => {
@@ -86,7 +87,11 @@ export default function HeroScene3D({ theme }: HeroScene3DProps) {
       });
     }
 
-    refs.renderer.render(refs.scene, refs.camera);
+    try {
+      refs.renderer.render(refs.scene, refs.camera);
+    } catch {
+      setWebglFallback(true);
+    }
   }, [theme]);
 
   useEffect(() => {
@@ -102,13 +107,24 @@ export default function HeroScene3D({ theme }: HeroScene3DProps) {
     let width = container.clientWidth || window.innerWidth;
     let height = container.clientHeight || 200;
 
-    const scene = new THREE.Scene();
+    let renderer: THREE.WebGLRenderer | null = null;
+    let envTarget: THREE.WebGLRenderTarget | null = null;
+    const geometries: THREE.BufferGeometry[] = [];
+    const materials: THREE.Material[] = [];
+    let frameId = 0;
+    let isDisposed = false;
+    let handlePointerMove: ((e: PointerEvent) => void) | null = null;
+    let handlePointerLeave: (() => void) | null = null;
+    let handleResize: (() => void) | null = null;
+
+    try {
+      const scene = new THREE.Scene();
     scene.fog = new THREE.FogExp2(initialDark ? 0x09090b : 0xf8fafc, 0.042);
 
     const camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 80);
     camera.position.set(0, 0.15, 11.2);
 
-    const renderer = new THREE.WebGLRenderer({
+    renderer = new THREE.WebGLRenderer({
       antialias: !isSoftwareGl,
       alpha: true,
       powerPreference: 'high-performance',
@@ -127,7 +143,7 @@ export default function HeroScene3D({ theme }: HeroScene3DProps) {
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
-    const envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
+    envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
     scene.environment = envTarget.texture;
     roomEnv.dispose();
     pmremGenerator.dispose();
@@ -147,8 +163,6 @@ export default function HeroScene3D({ theme }: HeroScene3DProps) {
     fillLight.position.set(-8, -3, 5);
     scene.add(fillLight);
 
-    const geometries: THREE.BufferGeometry[] = [];
-    const materials: THREE.Material[] = [];
     const clusters: FloatingCluster[] = [];
 
     const addCluster = (opts: {
@@ -366,21 +380,21 @@ export default function HeroScene3D({ theme }: HeroScene3DProps) {
     const pointerTarget = { x: 0, y: 0 };
     const pointerCurrent = { x: 0, y: 0 };
 
-    const handlePointerMove = (e: PointerEvent) => {
+    handlePointerMove = (e: PointerEvent) => {
       const rect = container.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
       pointerTarget.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       pointerTarget.y = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
     };
-    const handlePointerLeave = () => {
+    handlePointerLeave = () => {
       pointerTarget.x = 0;
       pointerTarget.y = 0;
     };
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
     window.addEventListener('pointerleave', handlePointerLeave);
 
-    const handleResize = () => {
-      if (!container) return;
+    handleResize = () => {
+      if (!container || !renderer) return;
       width = container.clientWidth || window.innerWidth;
       height = container.clientHeight || 200;
       camera.aspect = width / height;
@@ -391,12 +405,11 @@ export default function HeroScene3D({ theme }: HeroScene3DProps) {
 
     renderer.render(scene, camera);
 
-    let frameId = 0;
-    let isDisposed = false;
     let lastTime = performance.now();
     let elapsed = 0;
 
     const afterDraw = (cb: () => void) => {
+      if (!renderer) return;
       const gl = renderer.getContext() as WebGL2RenderingContext;
       if (!gl || typeof gl.fenceSync !== 'function') {
         frameId = window.setTimeout(cb, 90);
@@ -421,7 +434,7 @@ export default function HeroScene3D({ theme }: HeroScene3DProps) {
     };
 
     const tick = () => {
-      if (isDisposed) return;
+      if (isDisposed || !renderer) return;
       const now = performance.now();
       const dt = Math.min((now - lastTime) / 1000, 0.05);
       lastTime = now;
@@ -471,24 +484,42 @@ export default function HeroScene3D({ theme }: HeroScene3DProps) {
       if (isSoftwareGl) afterDraw(tick);
       else frameId = window.requestAnimationFrame(tick);
     }
+    } catch {
+      setWebglFallback(true);
+    }
 
     return () => {
       isDisposed = true;
       refsRef.current = null;
       window.cancelAnimationFrame(frameId);
       window.clearTimeout(frameId);
-      window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('pointerleave', handlePointerLeave);
-      window.removeEventListener('resize', handleResize);
-      envTarget.dispose();
-      geometries.forEach((g) => g.dispose());
-      materials.forEach((m) => m.dispose());
-      renderer.dispose();
-      if (renderer.domElement.parentNode === container) {
-        container.removeChild(renderer.domElement);
+      if (handlePointerMove) window.removeEventListener('pointermove', handlePointerMove);
+      if (handlePointerLeave) window.removeEventListener('pointerleave', handlePointerLeave);
+      if (handleResize) window.removeEventListener('resize', handleResize);
+      try {
+        envTarget?.dispose();
+        geometries.forEach((g) => g.dispose());
+        materials.forEach((m) => m.dispose());
+        if (renderer) {
+          renderer.dispose();
+          if (renderer.domElement.parentNode === container) {
+            container.removeChild(renderer.domElement);
+          }
+        }
+      } catch {
+        // Ignore cleanup errors if WebGL context was already lost
       }
     };
   }, []);
+
+  if (webglFallback) {
+    return (
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 overflow-hidden bg-gradient-to-br from-indigo-100/70 via-sky-50/50 to-violet-100/60 dark:from-indigo-950/55 dark:via-zinc-950/70 dark:to-teal-950/40"
+      />
+    );
+  }
 
   return (
     <div

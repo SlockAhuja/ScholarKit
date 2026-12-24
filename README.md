@@ -5,7 +5,7 @@
 ![Privacy Badge](https://img.shields.io/badge/Privacy-100%25%20Local%20%C2%B7%20No%20Login%20%C2%B7%20Zero%20API%20Keys-0f766e?style=flat-square)
 ![License: MIT](https://img.shields.io/badge/License-MIT-4f46e5?style=flat-square)
 
-> **Live Demo:** `https://slockahuja.github.io/scholarkit/` *(placeholder — replace once GitHub Pages is enabled)*
+> **Live Demo:** `https://slockahuja.github.io/ScholarKit/` *(placeholder — replace once GitHub Pages is enabled)*
 >
 > **Preview / Screenshots:** Add dashboard, Light/Dark mode, and LaTeX → Word screenshots inside `docs/` and embed them here.
 
@@ -82,7 +82,7 @@ npm run build
 1. Push this repository to GitHub with `main` as the default branch.
 2. In your repository, go to **Settings → Pages → Build and deployment → Source** and select **GitHub Actions**.
 3. The included `.github/workflows/deploy.yml` workflow automatically runs `npm ci`, `npm run build`, and deploys `dist/` on every push to `main`.
-4. `vite.config.ts` uses `base: './'` so assets resolve cleanly under both `https://<user>.github.io/scholarkit/` and custom domains.
+4. `vite.config.ts` uses `base: '/ScholarKit/'` so all assets resolve cleanly at `https://slockahuja.github.io/ScholarKit/`.
 
 ---
 
